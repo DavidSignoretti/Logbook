@@ -1,0 +1,49 @@
+<component name="InspectionProjectProfileManager">
+  <profile version="1.0">
+    <option name="myName" value="Project Default" />
+    <inspection_tool class="PyPackageRequirementsInspection" enabled="true" level="WARNING" enabled_by_default="true">
+      <option name="ignoredPackages">
+        <list>
+          <option value="numpy" />
+          <option value="transformers" />
+          <option value="scikit-learn" />
+          <option value="torch" />
+          <option value="torchvision" />
+          <option value="mistral-common" />
+          <option value="langchain-core" />
+          <option value="SQLAlchemy" />
+          <option value="pgvector" />
+          <option value="python-dotenv" />
+          <option value="requests" />
+          <option value="langchain" />
+          <option value="sentence-transformers" />
+          <option value="huggingface-hub" />
+          <option value="bs4" />
+          <option value="beautifulsoup4" />
+          <option value="langchain-community" />
+          <option value="datasets" />
+          <option value="pytest" />
+          <option value="pandas" />
+          <option value="scipy" />
+          <option value="optuna" />
+          <option value="psycopg2-binary" />
+          <option value="nltk" />
+          <option value="langdetect" />
+          <option value="gql" />
+          <option value="matplotlib" />
+          <option value="google-generativeai" />
+          <option value="youtube-transcript-api" />
+          <option value="mcp" />
+          <option value="xstrat-processors" />
+        </list>
+      </option>
+    </inspection_tool>
+    <inspection_tool class="PyUnresolvedReferencesInspection" enabled="true" level="WARNING" enabled_by_default="true">
+      <option name="ignoredIdentifiers">
+        <list>
+          <option value="xstrat_core.logger.get_caller" />
+        </list>
+      </option>
+    </inspection_tool>
+  </profile>
+</component>

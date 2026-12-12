@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block title %}Change Log{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">AUDIT HISTORY</p><h1>Change Log</h1><p class="subheading">Record edits, deletions, logbook exports, and email deliveries.</p></div>
+    <span class="record-count">{{ total_count }} change{{ '' if total_count == 1 else 's' }}</span>
+</section>
+
+<section class="card changelog-card">
+    <div class="section-heading"><div><p class="eyebrow">IMMUTABLE RECORDS</p><h2>Record Changes</h2></div><span class="record-count">Showing {{ range_start }}–{{ range_end }} of {{ total_count }}</span></div>
+    <div class="table-scroll">
+        <table class="data-table changelog-table">
+            <thead><tr><th>Changed (UTC)</th><th>Table</th><th>Record</th><th>Action</th><th>Field</th><th>Old Value</th><th>New Value</th></tr></thead>
+            <tbody>
+                {% for entry in entries %}
+                    <tr>
+                        <td class="hours">{{ entry.created_at|fmt_utc }}</td>
+                        <td>{{ entry.table_name }}</td>
+                        <td class="audit-summary">{{ entry.summary }}</td>
+                        <td>{{ entry.action|capitalize }}</td>
+                        <td>{{ entry.field or '—' }}</td>
+                        <td class="audit-value">{{ entry.old_value or '—' }}</td>
+                        <td class="audit-value">{{ entry.new_value or '—' }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td class="empty-cell" colspan="7">No record changes or logbook activity have been recorded.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if per_page is not none and total_pages > 1 %}
+        <nav class="pagination" aria-label="Change log pages">
+            {% if page > 1 %}
+                <a class="page-link" href="{{ url_for('changelog', page=page - 1, per_page=per_page) }}">← Previous</a>
+            {% else %}
+                <span class="page-link page-link-disabled" aria-disabled="true">← Previous</span>
+            {% endif %}
+            <span class="page-indicator">Page {{ page }} of {{ total_pages }}</span>
+            {% if page < total_pages %}
+                <a class="page-link" href="{{ url_for('changelog', page=page + 1, per_page=per_page) }}">Next →</a>
+            {% else %}
+                <span class="page-link page-link-disabled" aria-disabled="true">Next →</span>
+            {% endif %}
+        </nav>
+    {% endif %}
+</section>
+{% endblock %}

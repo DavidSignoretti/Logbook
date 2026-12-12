@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% block title %}Logbook Entries{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">FLIGHT RECORDS</p><h1>Logbook Entries</h1><p class="subheading">{{ filtered_count }} matching flight{{ '' if filtered_count == 1 else 's' }} of {{ total_count }} · {{ total_hours|fmt1 }} aircraft hours</p></div>
+    <div class="heading-actions"><a class="button button-secondary" href="{{ url_for('export_pdf') }}">↓ Export PDF</a><a class="button button-secondary" href="{{ url_for('export_csv') }}">↓ Export CSV</a><a class="button button-secondary" href="{{ url_for('email_logbook') }}">✉ Email PDF</a><a class="button button-primary" href="{{ url_for('add_flight') }}">＋ Add flight</a></div>
+</section>
+
+<section class="card import-card">
+    <div><strong>Import a logbook CSV</strong><p>Use a CSV exported from FlightLog Pro; invalid rows are skipped and reported.</p></div>
+    <form class="import-form" action="{{ url_for('import_csv') }}" method="post" enctype="multipart/form-data">
+        <label class="visually-hidden" for="csv-file">Choose CSV file</label>
+        <input id="csv-file" type="file" name="file" accept=".csv,text/csv" required>
+        <button class="button button-secondary" type="submit">Import CSV</button>
+    </form>
+</section>
+
+<section class="card logbook-card">
+    <div class="section-heading"><div><p class="eyebrow">ALL FLIGHTS</p><h2>Flight History</h2></div><span class="record-count">Newest first</span></div>
+    <form id="logbook-filters" class="table-toolbar" method="get" action="{{ url_for('logbook') }}">
+        <label class="page-size-control" for="per-page"><span>Rows per page</span>
+            <select id="per-page" name="per_page" onchange="this.form.submit()">
+                {% for option in per_page_options %}
+                    <option value="{{ option }}" {{ 'selected' if per_page == option else '' }}>{{ option }}</option>
+                {% endfor %}
+                <option value="all" {{ 'selected' if per_page is none else '' }}>All</option>
+            </select>
+        </label>
+        <span class="pagination-summary">Showing {{ range_start }}–{{ range_end }} of {{ filtered_count }}</span>
+        <button class="button button-secondary filter-submit" type="submit">Apply filters</button>
+        {% if has_filters %}<a class="text-link clear-filters" href="{{ url_for('logbook', per_page=per_page or 'all') }}">Clear filters</a>{% endif %}
+    </form>
+    <div class="table-scroll">
+        <table class="data-table logbook-table">
+            <thead><tr>
+                <th>Date</th>
+                <th><div class="col-head"><span>Type</span><input class="col-filter" type="search" form="logbook-filters" name="aircraft_type" value="{{ filters.aircraft_type }}" list="aircraft-type-options" aria-label="Filter by aircraft Type" onchange="this.form.submit()"></div><datalist id="aircraft-type-options">{% for value in filter_options.aircraft_type %}<option value="{{ value }}">{% endfor %}</datalist></th>
+                <th><div class="col-head"><span>Registration</span><input class="col-filter" type="search" form="logbook-filters" name="registration" value="{{ filters.registration }}" list="registration-options" aria-label="Filter by Registration" onchange="this.form.submit()"></div><datalist id="registration-options">{% for value in filter_options.registration %}<option value="{{ value }}">{% endfor %}</datalist></th>
+                <th><div class="col-head"><span>Departure</span><input class="col-filter" type="search" form="logbook-filters" name="departure" value="{{ filters.departure }}" list="departure-options" aria-label="Filter by Departure" onchange="this.form.submit()"></div><datalist id="departure-options">{% for value in filter_options.departure %}<option value="{{ value }}">{% endfor %}</datalist></th>
+                <th><div class="col-head"><span>Arrival</span><input class="col-filter" type="search" form="logbook-filters" name="arrival" value="{{ filters.arrival }}" list="arrival-options" aria-label="Filter by Arrival" onchange="this.form.submit()"></div><datalist id="arrival-options">{% for value in filter_options.arrival %}<option value="{{ value }}">{% endfor %}</datalist></th>
+                <th>1st Pilot</th><th>2nd Pilot</th><th>Role</th><th>Day</th><th>Night</th><th>Sim</th><th>Total</th><th>T/O–LDG</th><th>Remarks</th><th><span class="visually-hidden">Actions</span></th>
+            </tr></thead>
+            <tbody>
+                {% for flight in flights %}
+                    <tr>
+                        <td>{{ flight.flight_date.strftime('%Y-%m-%d') }}</td><td class="type-cell">{{ flight.aircraft_type or '—' }}</td>
+                        <td>{{ flight.registration or '—' }}</td><td>{{ flight.departure or '—' }}</td><td>{{ flight.arrival or '—' }}</td>
+                        <td>{{ flight.first_pilot or '—' }}</td><td>{{ flight.second_pilot or '—' }}</td>
+                        <td>{{ flight.crew_role or '—' }}</td>
+                        <td class="hours">{{ (flight.day_dual + flight.day_pic + flight.day_co_pilot)|fmt1 }}</td><td class="hours">{{ (flight.night_dual + flight.night_pic + flight.night_co_pilot)|fmt1 }}</td>
+                        <td class="hours">{{ flight.simulator|fmt1 }}</td><td class="hours total-cell">{{ flight.total_time|fmt1 }}</td>
+                        <td class="currency-count-cell">D {{ flight.day_takeoffs }}/{{ flight.day_landings }} · N {{ flight.night_takeoffs }}/{{ flight.night_landings }}</td>
+                        <td class="remarks-cell">{{ flight.remarks or '—' }}</td>
+                        <td class="actions-cell"><a class="icon-action" href="{{ url_for('edit_flight', flight_id=flight.id) }}" aria-label="Edit flight">Edit</a>
+                            <form action="{{ url_for('delete_flight', flight_id=flight.id) }}" method="post" onsubmit="return confirm('Delete this flight?')"><button class="icon-action danger-action" type="submit">Delete</button></form></td>
+                    </tr>
+                {% else %}
+                    <tr><td class="empty-cell" colspan="15">{% if has_filters %}No flights match these filters.{% else %}Your logbook is empty. Add a flight to get started.{% endif %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if per_page is not none and total_pages > 1 %}
+        <nav class="pagination" aria-label="Logbook pages">
+            {% if page > 1 %}
+                <a class="page-link" href="{{ url_for('logbook', page=page - 1, per_page=per_page, **filters) }}">← Previous</a>
+            {% else %}
+                <span class="page-link page-link-disabled" aria-disabled="true">← Previous</span>
+            {% endif %}
+            <span class="page-indicator">Page {{ page }} of {{ total_pages }}</span>
+            {% if page < total_pages %}
+                <a class="page-link" href="{{ url_for('logbook', page=page + 1, per_page=per_page, **filters) }}">Next →</a>
+            {% else %}
+                <span class="page-link page-link-disabled" aria-disabled="true">Next →</span>
+            {% endif %}
+        </nav>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Email Logbook{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">LOGBOOK DELIVERY</p><h1>Email Logbook PDF</h1><p class="subheading">Send the full logbook as a Transport Canada-style PDF attachment.</p></div>
+    <a class="button button-secondary" href="{{ url_for('logbook') }}">← Back to logbook</a>
+</section>
+
+{% if error %}<div class="validation-box" role="alert">{{ error }}</div>{% endif %}
+{% if not smtp_configured %}
+    <div class="validation-box" role="status">Email delivery needs SMTP_HOST and SMTP_FROM_EMAIL. Configure these in a project-root .env file (see .env.example), or in the app environment. SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, and SMTP_USE_TLS are also supported.</div>
+{% endif %}
+
+<form class="flight-form" method="post">
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">RECIPIENT</p><h2>Send a PDF copy</h2></div></div>
+        <p class="subheading">The delivery address is recorded in the immutable Change Log after the email is accepted by the configured SMTP server.</p>
+        <label class="field email-recipient"><span>Recipient email <b>*</b></span><input type="email" name="recipient" value="{{ recipient }}" autocomplete="email" required></label>
+        <div class="form-actions"><a class="button button-secondary" href="{{ url_for('logbook') }}">Cancel</a><button class="button button-primary" type="submit" {% if not smtp_configured %}disabled{% endif %}>Send Logbook PDF</button></div>
+    </section>
+</form>
+{% endblock %}

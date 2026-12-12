@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">FLIGHT RECORD</p><h1>{{ title }}</h1><p class="subheading">Enter flight time in decimal hours. Blank hour fields are saved as 0.0.</p>
+        {% if flight %}<p class="record-meta">Created {{ flight.created_at|fmt_utc }} · Updated {{ flight.updated_at|fmt_utc }}</p>{% endif %}
+    </div>
+    <a class="button button-secondary" href="{{ url_for('logbook') }}">← Back to logbook</a>
+</section>
+
+{% if errors %}
+    <div class="validation-box" role="alert"><strong>Please review the following:</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<form class="flight-form" method="post">
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">BASICS</p><h2>Flight Details</h2></div><span class="required-note">* Required</span></div>
+        <div class="form-grid form-grid-seven">
+            <label class="field"><span>Date <b>*</b></span><input type="date" name="date" value="{{ form_data.get('date', flight.flight_date.isoformat() if flight else '') }}" required></label>
+            <label class="field"><span>Type</span><input type="text" name="aircraft_type" list="aircraft-types" placeholder="e.g. C172" value="{{ form_data.get('aircraft_type', flight.aircraft_type if flight else '') }}"><datalist id="aircraft-types">{% for aircraft_type in aircraft_types %}<option value="{{ aircraft_type }}">{% endfor %}</datalist></label>
+            <label class="field"><span>Registration</span><input type="text" name="registration" placeholder="C-GABC" value="{{ form_data.get('registration', flight.registration if flight else '') }}" oninput="this.value = this.value.toUpperCase()" autocomplete="off"></label>
+            <label class="field"><span>Departure Airport</span><input type="text" name="departure" maxlength="8" placeholder="CYOW" value="{{ form_data.get('departure', flight.departure if flight else '') }}" oninput="this.value = this.value.toUpperCase()" autocomplete="off"></label>
+            <label class="field"><span>Arrival Airport</span><input type="text" name="arrival" maxlength="8" placeholder="CYUL" value="{{ form_data.get('arrival', flight.arrival if flight else '') }}" oninput="this.value = this.value.toUpperCase()" autocomplete="off"></label>
+            <label class="field"><span>1st Pilot</span><input type="text" name="first_pilot" value="{{ form_data.get('first_pilot', flight.first_pilot if flight else '') }}"></label>
+            <label class="field"><span>2nd Pilot</span><input type="text" name="second_pilot" value="{{ form_data.get('second_pilot', flight.second_pilot if flight else '') }}"></label>
+        </div>
+    </section>
+
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">CREW ROLE & CURRENCY</p><h2>Flight Duties and Recency</h2></div></div>
+        <div class="form-grid form-grid-three">
+            <label class="field"><span>Your Crew Role</span>
+                <select name="crew_role">
+                    {% set selected_role = form_data.get('crew_role', flight.crew_role if flight else '') %}
+                    <option value="" {{ 'selected' if not selected_role else '' }}>Not specified</option>
+                    <option value="PF" {{ 'selected' if selected_role == 'PF' else '' }}>Pilot Flying (PF)</option>
+                    <option value="PM" {{ 'selected' if selected_role == 'PM' else '' }}>Pilot Monitoring (PM)</option>
+                    <option value="Split" {{ 'selected' if selected_role == 'Split' else '' }}>Split duties</option>
+                </select>
+            </label>
+            <label class="field"><span>Day Takeoffs</span><input type="number" name="day_takeoffs" min="0" step="1" value="{{ count_values.day_takeoffs }}"></label>
+            <label class="field"><span>Day Landings</span><input type="number" name="day_landings" min="0" step="1" value="{{ count_values.day_landings }}"></label>
+            <label class="field"><span>Night Takeoffs</span><input type="number" name="night_takeoffs" min="0" step="1" value="{{ count_values.night_takeoffs }}"></label>
+            <label class="field"><span>Night Landings</span><input type="number" name="night_landings" min="0" step="1" value="{{ count_values.night_landings }}"></label>
+            <label class="field"><span>Instrument Approaches</span><input type="number" name="instrument_approaches" min="0" step="1" value="{{ count_values.instrument_approaches }}"></label>
+        </div>
+        <p class="table-note">Crew role records PF/PM duties; legal flight hours are logged separately as Dual, PIC, or Co-Pilot.</p>
+    </section>
+
+    {% for group_title, fields in hour_groups %}
+        <section class="card form-card">
+            <div class="section-heading"><div><p class="eyebrow">HOURS</p><h2>{{ group_title }}</h2></div><span class="hours-unit">Decimal hours</span></div>
+            <div class="form-grid form-grid-three">
+                {% for field in fields %}
+                    <label class="field"><span>{{ hour_labels[field] }}</span><div class="number-wrap"><input type="number" name="{{ field }}" min="0" step="0.1" inputmode="decimal" value="{{ hour_values[field] }}"><span>hrs</span></div></label>
+                {% endfor %}
+            </div>
+        </section>
+    {% endfor %}
+
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">FLIGHT NOTES</p><h2>Remarks</h2></div><span class="hours-unit">Approaches and notes</span></div>
+        <label class="field"><span>Approaches or other notes</span><textarea name="remarks" rows="4" placeholder="e.g. ILS 24R practice · smooth flight">{{ form_data.get('remarks', flight.remarks if flight else '') }}</textarea></label>
+    </section>
+
+    <div class="form-actions"><a class="button button-secondary" href="{{ url_for('logbook') }}">Cancel</a><button class="button button-primary" type="submit">{{ 'Save Changes' if flight else 'Add Flight' }}</button></div>
+</form>
+{% endblock %}

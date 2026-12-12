@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Edit Pilot Profile{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">PILOT RECORD</p><h1>Edit Pilot Profile</h1><p class="subheading">Keep the owner’s licence and medical details current.</p></div>
+    <a class="button button-secondary" href="{{ url_for('pilot') }}">← Back to profile</a>
+</section>
+
+{% if errors %}
+    <div class="validation-box" role="alert"><strong>Please review the following:</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<form class="flight-form" method="post">
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">PILOT DETAILS</p><h2>Personal Information</h2></div><span class="required-note">* Required</span></div>
+        <div class="form-grid form-grid-three">
+            <label class="field"><span>Full Name <b>*</b></span><input type="text" name="full_name" value="{{ form_data.get('full_name', pilot.full_name) }}" required></label>
+            <label class="field"><span>Licence Number <b>*</b></span><input type="text" name="licence_number" value="{{ form_data.get('licence_number', pilot.licence_number) }}" required></label>
+            <label class="field"><span>Licence Type</span><input type="text" name="licence_type" placeholder="e.g. Private Pilot Licence" value="{{ form_data.get('licence_type', pilot.licence_type) }}"></label>
+            <label class="field"><span>Email</span><input type="email" name="email" value="{{ form_data.get('email', pilot.email) }}"></label>
+            <label class="field"><span>Phone</span><input type="tel" name="phone" value="{{ form_data.get('phone', pilot.phone) }}"></label>
+        </div>
+    </section>
+
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">MEDICAL</p><h2>Medical Certificate</h2></div></div>
+        <div class="form-grid form-grid-three">
+            <label class="field"><span>Medical Class</span><input type="text" name="medical_class" placeholder="e.g. Category 3" value="{{ form_data.get('medical_class', pilot.medical_class) }}"></label>
+            <label class="field"><span>Medical Date</span><input type="date" name="medical_date" value="{{ form_data.get('medical_date', pilot.medical_date.isoformat() if pilot.medical_date else '') }}"></label>
+        </div>
+    </section>
+
+    <section class="card form-card">
+        <div class="section-heading"><div><p class="eyebrow">ADDITIONAL INFORMATION</p><h2>Notes</h2></div></div>
+        <label class="field"><span>Profile Notes</span><textarea name="notes" rows="4" placeholder="Optional pilot profile notes">{{ form_data.get('notes', pilot.notes) }}</textarea></label>
+    </section>
+
+    <div class="form-actions"><a class="button button-secondary" href="{{ url_for('pilot') }}">Cancel</a><button class="button button-primary" type="submit">Save Profile</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1e232a">
+    <title>{% block title %}FlightLog Pro{% endblock %} · FlightLog Pro</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="{{ url_for('dashboard') }}" aria-label="FlightLog Pro dashboard">
+            <span class="brand-mark" aria-hidden="true">✈</span>
+            <span>FlightLog <strong>Pro</strong></span>
+        </a>
+        <div class="topbar-actions">
+            <div class="hours-badge"><span class="status-dot"></span><span>{{ total_hours|fmt1 }} hrs logged</span></div>
+            <a class="button button-primary button-small" href="{{ url_for('add_flight') }}"><span aria-hidden="true">＋</span> Add flight</a>
+        </div>
+    </header>
+
+    <main class="page-shell">
+        <nav class="tab-nav" aria-label="Main navigation">
+            <a class="tab-link {{ 'active' if request.endpoint == 'dashboard' else '' }}" href="{{ url_for('dashboard') }}">Dashboard <span>Overview</span></a>
+            <a class="tab-link {{ 'active' if request.endpoint == 'logbook' else '' }}" href="{{ url_for('logbook') }}">Logbook Entries</a>
+            <a class="tab-link {{ 'active' if request.endpoint in ('pilot', 'edit_pilot') else '' }}" href="{{ url_for('pilot') }}">Pilot</a>
+            <a class="tab-link {{ 'active' if request.endpoint == 'changelog' else '' }}" href="{{ url_for('changelog') }}">Change Log</a>
+            <a class="tab-link {{ 'active' if request.endpoint in ('add_flight', 'edit_flight') else '' }}" href="{{ url_for('add_flight') }}">Add New Flight <span class="tab-plus">＋</span></a>
+        </nav>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-stack" role="status">
+                    {% for category, message in messages %}
+                        <div class="flash-message flash-{{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+        <footer class="site-footer"><span>FlightLog Pro</span><span>Personal flight records · Local database</span></footer>
+    </main>
+</body>
+</html>

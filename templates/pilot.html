@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}Pilot Profile{% endblock %}
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">PILOT RECORD</p><h1>Pilot Profile</h1><p class="subheading">Licence, medical information, and aircraft type ratings for the logbook owner.</p></div>
+    <a class="button button-secondary" href="{{ url_for('edit_pilot') }}">Edit Profile</a>
+</section>
+
+<section class="card profile-card">
+    <div class="section-heading"><div><p class="eyebrow">OWNER DETAILS</p><h2>{{ pilot.full_name or 'Pilot name not set' }}</h2></div></div>
+    <p class="record-meta">Created {{ pilot.created_at|fmt_utc }} · Updated {{ pilot.updated_at|fmt_utc }}</p>
+    <div class="profile-grid">
+        <div class="detail-item"><span>Licence Number</span><strong>{{ pilot.licence_number or '—' }}</strong></div>
+        <div class="detail-item"><span>Licence Type</span><strong>{{ pilot.licence_type or '—' }}</strong></div>
+        <div class="detail-item"><span>Medical Class</span><strong>{{ pilot.medical_class or '—' }}</strong></div>
+        <div class="detail-item">
+            <span>Medical Date</span>
+            <strong>{{ pilot.medical_date.strftime('%b %d, %Y') if pilot.medical_date else '—' }}</strong>
+            {% if pilot.medical_status == 'valid' %}
+                <small class="status-badge status-valid">Valid</small>
+            {% elif pilot.medical_status == 'expiring' %}
+                <small class="status-badge status-expiring">Expires in {{ pilot.medical_days_remaining }} days</small>
+            {% elif pilot.medical_status == 'expired' %}
+                <small class="status-badge status-expired">Expired {{ pilot.medical_days_remaining|abs }} days ago</small>
+            {% else %}
+                <small class="status-badge status-unknown">Date not recorded</small>
+            {% endif %}
+        </div>
+        <div class="detail-item"><span>Email</span><strong>{{ pilot.email or '—' }}</strong></div>
+        <div class="detail-item"><span>Phone</span><strong>{{ pilot.phone or '—' }}</strong></div>
+        {% if pilot.notes %}<div class="detail-item detail-wide"><span>Notes</span><strong>{{ pilot.notes }}</strong></div>{% endif %}
+    </div>
+</section>
+
+<section class="card ratings-card">
+    <div class="section-heading"><div><p class="eyebrow">QUALIFICATIONS</p><h2>Type Ratings</h2></div><span class="record-count">{{ pilot.type_ratings|length }} ratings</span></div>
+    <div class="table-scroll">
+        <table class="data-table ratings-table">
+            <thead><tr><th>Aircraft Type</th><th>Category / Rating</th><th>Issued</th><th>Notes</th><th>Action</th></tr></thead>
+            <tbody>
+                {% for rating in pilot.type_ratings %}
+                    <tr>
+                        <td class="type-cell">{{ rating.aircraft_type }}</td>
+                        <td>{{ rating.category or '—' }}</td>
+                        <td>{{ rating.issued_date.strftime('%b %d, %Y') if rating.issued_date else '—' }}</td>
+                        <td class="remarks-cell">{{ rating.notes or '—' }}</td>
+                        <td><form method="post" action="{{ url_for('delete_type_rating', rating_id=rating.id) }}" onsubmit="return confirm('Remove this type rating?')"><button class="icon-action danger-action" type="submit">Remove</button></form></td>
+                    </tr>
+                {% else %}
+                    <tr><td class="empty-cell" colspan="5">No type ratings recorded yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card rating-entry-card">
+    <div class="section-heading"><div><p class="eyebrow">QUALIFICATION</p><h2>Add Type Rating</h2></div></div>
+    <form class="inline-form" method="post" action="{{ url_for('add_type_rating') }}">
+        <label class="field"><span>Aircraft Type <b>*</b></span><input type="text" name="aircraft_type" placeholder="e.g. C172" required></label>
+        <label class="field"><span>Category / Rating</span><input type="text" name="category" placeholder="e.g. SEL, Float"></label>
+        <label class="field"><span>Issued Date</span><input type="date" name="issued_date"></label>
+        <label class="field"><span>Notes</span><input type="text" name="notes" placeholder="Optional details"></label>
+        <button class="button button-primary" type="submit">Add Rating</button>
+    </form>
+</section>
+{% endblock %}
