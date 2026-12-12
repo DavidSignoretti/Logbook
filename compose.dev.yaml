@@ -1,0 +1,54 @@
+services:
+  web:
+    build: .
+    image: flightlog:development
+    init: true
+    command:
+      - /app/.venv/bin/flask
+      - --app
+      - app
+      - run
+      - --host=0.0.0.0
+      - --port=5000
+      - --debug
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      SECRET_KEY: local-development-only
+      SEED_DATABASE: "true"
+      FLASK_DEBUG: "1"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+    volumes:
+      - type: bind
+        source: ./app.py
+        target: /app/app.py
+      - type: bind
+        source: ./models.py
+        target: /app/models.py
+      - type: bind
+        source: ./templates
+        target: /app/templates
+      - type: bind
+        source: ./static
+        target: /app/static
+      - type: volume
+        source: development-data
+        target: /app/instance
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  development-data:
