@@ -38,7 +38,7 @@
                 <th><div class="col-head"><span>Registration</span><input class="col-filter" type="search" form="logbook-filters" name="registration" value="{{ filters.registration }}" list="registration-options" aria-label="Filter by Registration" onchange="this.form.submit()"></div><datalist id="registration-options">{% for value in filter_options.registration %}<option value="{{ value }}">{% endfor %}</datalist></th>
                 <th><div class="col-head"><span>Departure</span><input class="col-filter" type="search" form="logbook-filters" name="departure" value="{{ filters.departure }}" list="departure-options" aria-label="Filter by Departure" onchange="this.form.submit()"></div><datalist id="departure-options">{% for value in filter_options.departure %}<option value="{{ value }}">{% endfor %}</datalist></th>
                 <th><div class="col-head"><span>Arrival</span><input class="col-filter" type="search" form="logbook-filters" name="arrival" value="{{ filters.arrival }}" list="arrival-options" aria-label="Filter by Arrival" onchange="this.form.submit()"></div><datalist id="arrival-options">{% for value in filter_options.arrival %}<option value="{{ value }}">{% endfor %}</datalist></th>
-                <th>1st Pilot</th><th>2nd Pilot</th><th>Role</th><th>Day</th><th>Night</th><th>Sim</th><th>Total</th><th>T/O–LDG</th><th>Remarks</th><th><span class="visually-hidden">Actions</span></th>
+                <th>1st Pilot</th><th>2nd Pilot</th><th>Role</th><th>Day</th><th>Night</th><th>IFR</th><th>Float</th><th>Total</th><th>T/O–LDG</th><th>Remarks</th><th><span class="visually-hidden">Actions</span></th>
             </tr></thead>
             <tbody>
                 {% for flight in flights %}
@@ -48,14 +48,14 @@
                         <td>{{ flight.first_pilot or '—' }}</td><td>{{ flight.second_pilot or '—' }}</td>
                         <td>{{ flight.crew_role or '—' }}</td>
                         <td class="hours">{{ (flight.day_dual + flight.day_pic + flight.day_co_pilot)|fmt1 }}</td><td class="hours">{{ (flight.night_dual + flight.night_pic + flight.night_co_pilot)|fmt1 }}</td>
-                        <td class="hours">{{ flight.simulator|fmt1 }}</td><td class="hours total-cell">{{ flight.total_time|fmt1 }}</td>
+                        <td class="hours">{{ flight.ifr|fmt1 }}</td><td class="hours">{{ flight.seaplane|fmt1 }}</td><td class="hours total-cell">{{ flight.total_time|fmt1 }}</td>
                         <td class="currency-count-cell">D {{ flight.day_takeoffs }}/{{ flight.day_landings }} · N {{ flight.night_takeoffs }}/{{ flight.night_landings }}</td>
                         <td class="remarks-cell">{{ flight.remarks or '—' }}</td>
                         <td class="actions-cell"><a class="icon-action" href="{{ url_for('edit_flight', flight_id=flight.id) }}" aria-label="Edit flight">Edit</a>
                             <form action="{{ url_for('delete_flight', flight_id=flight.id) }}" method="post" onsubmit="return confirm('Delete this flight?')"><button class="icon-action danger-action" type="submit">Delete</button></form></td>
                     </tr>
                 {% else %}
-                    <tr><td class="empty-cell" colspan="15">{% if has_filters %}No flights match these filters.{% else %}Your logbook is empty. Add a flight to get started.{% endif %}</td></tr>
+                    <tr><td class="empty-cell" colspan="16">{% if has_filters %}No flights match these filters.{% else %}Your logbook is empty. Add a flight to get started.{% endif %}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

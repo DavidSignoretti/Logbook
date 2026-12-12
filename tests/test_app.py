@@ -72,6 +72,20 @@ class FlightLogAppTests(unittest.TestCase):
             self.assertAlmostEqual(grand['night_dual'] + grand['night_pic'] + grand['night_co_pilot'], 38.5, places=7)
             self.assertIn(b'<th>Co-Pilot</th><th>PIC U/S</th>', self.client.get('/').data)
 
+    def test_seed_can_be_disabled_for_an_empty_production_database(self):
+        production_app = create_app({
+            'TESTING': True,
+            'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+            'SEED_DATABASE': False,
+        })
+        with production_app.app_context():
+            self.assertEqual(FlightLog.query.count(), 0)
+            self.assertEqual(Pilot.query.count(), 0)
+            self.assertEqual(TypeRating.query.count(), 0)
+            db.session.remove()
+            db.drop_all()
+            db.engine.dispose()
+
     def test_timestamps_are_utc_and_edits_are_audited(self):
         with self.app.app_context():
             flight = FlightLog.query.first()
@@ -372,7 +386,8 @@ class FlightLogAppTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         valid = self.client.post('/flight/new', data={
             'date': '2025-03-01', 'aircraft_type': 'Currency Flight', 'crew_role': 'split',
-            'single_day_pic': '1.2', 'day_takeoffs': '2', 'day_landings': '2',
+            'single_day_pic': '1.2', 'ifr': '0.7', 'seaplane': '0.4',
+            'day_takeoffs': '2', 'day_landings': '2',
             'night_takeoffs': '1', 'night_landings': '1', 'instrument_approaches': '3',
             'pic_us': '0.5',
         })
@@ -383,9 +398,13 @@ class FlightLogAppTests(unittest.TestCase):
             self.assertEqual((flight.day_takeoffs, flight.day_landings, flight.night_takeoffs, flight.night_landings), (2, 2, 1, 1))
             self.assertEqual(flight.instrument_approaches, 3)
             self.assertEqual(flight.pic_us, 0.5)
-        logbook = self.client.get('/logbook')
+        logbook = self.client.get('/logbook?per_page=all')
         self.assertIn(b'<th>Role</th>', logbook.data)
+        self.assertIn(b'<th>IFR</th>', logbook.data)
+        self.assertIn(b'<th>Float</th>', logbook.data)
+        self.assertNotIn(b'<th>Sim</th>', logbook.data)
         self.assertIn(b'T/O', logbook.data)
+        self.assertIn(b'<td class="hours">0.7</td><td class="hours">0.4</td>', logbook.data)
 
     def test_parse_count_rejects_negative_and_fractional_values(self):
         self.assertEqual(parse_count(' 3 '), 3)

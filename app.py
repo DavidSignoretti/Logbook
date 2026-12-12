@@ -685,10 +685,11 @@ def create_app(test_config=None):
     load_dotenv(DOTENV_PATH, override=False)
     app = Flask(__name__)
     app.config.from_mapping(
-        SECRET_KEY='flightlog-local-session-key',
+        SECRET_KEY=os.environ.get('SECRET_KEY', 'flightlog-local-session-key'),
         SQLALCHEMY_DATABASE_URI=f'sqlite:///{Path(app.instance_path) / "logbook.db"}',
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+        SEED_DATABASE=os.environ.get('SEED_DATABASE', 'true').strip().casefold() not in ('0', 'false', 'no', 'off'),
         SMTP_HOST=os.environ.get('SMTP_HOST', ''),
         SMTP_PORT=int(os.environ.get('SMTP_PORT', '587')),
         SMTP_USERNAME=os.environ.get('SMTP_USERNAME', ''),
@@ -708,7 +709,8 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
         _ensure_schema()
-        seed_if_empty()
+        if app.config['SEED_DATABASE']:
+            seed_if_empty()
 
     def total_flight_hours():
         return sum(flight.total_time for flight in FlightLog.query.all())
