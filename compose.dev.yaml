@@ -15,8 +15,16 @@ services:
       - "127.0.0.1:5000:5000"
     environment:
       SECRET_KEY: local-development-only
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
       SEED_DATABASE: "true"
       FLASK_DEBUG: "1"
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SESSION_LIFETIME_HOURS: ${SESSION_LIFETIME_HOURS:-12}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_LOCKOUT_MINUTES: ${LOGIN_LOCKOUT_MINUTES:-15}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-FlightLog Pro}
+      WEBAUTHN_ORIGINS: "${WEBAUTHN_ORIGINS:-http://localhost:5000,http://localhost}"
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -30,6 +38,9 @@ services:
       - type: bind
         source: ./models.py
         target: /app/models.py
+      - type: bind
+        source: ./auth.py
+        target: /app/auth.py
       - type: bind
         source: ./templates
         target: /app/templates

@@ -11,12 +11,14 @@
 {% endif %}
 
 <form class="flight-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <section class="card form-card">
         <div class="section-heading"><div><p class="eyebrow">PILOT DETAILS</p><h2>Personal Information</h2></div><span class="required-note">* Required</span></div>
         <div class="form-grid form-grid-three">
             <label class="field"><span>Full Name <b>*</b></span><input type="text" name="full_name" value="{{ form_data.get('full_name', pilot.full_name) }}" required></label>
             <label class="field"><span>Licence Number <b>*</b></span><input type="text" name="licence_number" value="{{ form_data.get('licence_number', pilot.licence_number) }}" required></label>
             <label class="field"><span>Licence Type</span><input type="text" name="licence_type" placeholder="e.g. Private Pilot Licence" value="{{ form_data.get('licence_type', pilot.licence_type) }}"></label>
+            <label class="field"><span>Date of Birth</span><input type="date" name="date_of_birth" value="{{ form_data.get('date_of_birth', pilot.date_of_birth.isoformat() if pilot.date_of_birth else '') }}"></label>
             <label class="field"><span>Email</span><input type="email" name="email" value="{{ form_data.get('email', pilot.email) }}"></label>
             <label class="field"><span>Phone</span><input type="tel" name="phone" value="{{ form_data.get('phone', pilot.phone) }}"></label>
         </div>
@@ -26,7 +28,8 @@
         <div class="section-heading"><div><p class="eyebrow">MEDICAL</p><h2>Medical Certificate</h2></div></div>
         <div class="form-grid form-grid-three">
             <label class="field"><span>Medical Class</span><input type="text" name="medical_class" placeholder="e.g. Category 3" value="{{ form_data.get('medical_class', pilot.medical_class) }}"></label>
-            <label class="field"><span>Medical Date</span><input type="date" name="medical_date" value="{{ form_data.get('medical_date', pilot.medical_date.isoformat() if pilot.medical_date else '') }}"></label>
+            <label class="field"><span>Medical Date (Date of Issue)</span><input type="date" name="medical_date" value="{{ form_data.get('medical_date', pilot.medical_date.isoformat() if pilot.medical_date else '') }}"></label>
+            <label class="field field-checkbox"><span>Category 1 operations</span><span><input type="checkbox" name="medical_single_pilot_passengers" value="true" {% if form_data %}{% if form_data.get('medical_single_pilot_passengers') %}checked{% endif %}{% elif pilot.medical_single_pilot_passengers %}checked{% endif %}> Single-pilot with passengers (40+)</span></label>
         </div>
     </section>
 

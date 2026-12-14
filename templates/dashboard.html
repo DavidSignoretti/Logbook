@@ -53,7 +53,23 @@
             <p><b>{{ currency.instrument.hours|fmt1 }}</b> / 6.0 instrument hours <span>·</span> <b>{{ currency.instrument.approaches }}</b> / 6 approaches</p>
             <small>Past 6 calendar months · PF approaches only</small>
         </article>
+        <article class="currency-tile">
+            <div class="currency-tile-heading"><strong>Medical Certificate</strong><span class="status-badge status-{{ currency.medical.status }}">{{ currency.medical.status|capitalize }}</span></div>
+            <p><b>{{ currency.medical.days_remaining if currency.medical.days_remaining is not none else '—' }}</b> days remaining <span>·</span> <b>{{ currency.medical.expiry.strftime('%b %d, %Y') if currency.medical.expiry else '—' }}</b> expiry</p>
+            <small>{{ currency.medical.label }}{% if currency.medical.validity_months %} · {{ currency.medical.validity_months }} month validity{% endif %}</small>
+        </article>
     </div>
+    {% if currency.medical.status in ('expiring', 'expired') %}
+        <div class="validation-box medical-expiry-warning" role="alert">
+            {% if currency.medical.status == 'expired' %}
+                Medical certificate expired {{ currency.medical.days_remaining|abs }} days ago.
+            {% elif currency.medical.days_remaining == 0 %}
+                Medical certificate expires today.
+            {% else %}
+                Medical certificate expires in {{ currency.medical.days_remaining }} days.
+            {% endif %}
+        </div>
+    {% endif %}
     <p class="table-note">Currency counts use PF/Split flights; blank crew roles with PIC or Dual time are treated as PF. Verify eligibility and applicable CARs/exemptions for your operation.</p>
 </section>
 

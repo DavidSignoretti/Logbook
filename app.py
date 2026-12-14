@@ -18,7 +18,8 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
-from models import ChangeLog, FlightLog, HOUR_FIELD_LABELS, HOUR_FIELDS, Pilot, TypeRating, db, utcnow
+from auth import register_auth
+from models import AUDIT_ACTOR, ChangeLog, FlightLog, HOUR_FIELD_LABELS, HOUR_FIELDS, Pilot, TypeRating, db, utcnow
 
 
 DOTENV_PATH = Path(__file__).resolve().with_name('.env')
@@ -75,6 +76,27 @@ LEGACY_CSV_ALIASES = {
     'Multi_Night_PIC': ('Multi_Night_Pilot_Flying',),
     'Multi_Night_Co_Pilot': ('Multi_Night_Pilot_Monitory',),
 }
+
+
+def parse_flight_date(value):
+    """Return a date from an ISO value or a spreadsheet value such as 1985 07 11 or 1985/07/11."""
+    if isinstance(value, date):
+        return value
+    raw_value = str(value or '').strip()
+    if not raw_value:
+        return None
+    try:
+        return date.fromisoformat(raw_value)
+    except ValueError:
+        pass
+    parts = re.fullmatch(r'(\d{4})[\s./-](\d{1,2})[\s./-](\d{1,2})', raw_value)
+    if not parts:
+        return None
+    year, month, day = (int(part) for part in parts.groups())
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
 
 
 def parse_hours(value):
@@ -300,14 +322,7 @@ def build_logbook_pdf(pilot, flights):
 def validate_flight_data(data):
     values = {}
     errors = []
-    raw_date = data.get('date', '')
-    if isinstance(raw_date, date):
-        flight_date = raw_date
-    else:
-        try:
-            flight_date = date.fromisoformat(str(raw_date).strip())
-        except (TypeError, ValueError):
-            flight_date = None
+    flight_date = parse_flight_date(data.get('date', ''))
     if flight_date is None:
         errors.append('A valid flight date is required.')
     else:
@@ -343,6 +358,9 @@ def validate_pilot_data(data):
         'licence_number': str(data.get('licence_number', '') or '').strip().upper(),
         'licence_type': str(data.get('licence_type', '') or '').strip(),
         'medical_class': str(data.get('medical_class', '') or '').strip(),
+        'medical_single_pilot_passengers': str(
+            data.get('medical_single_pilot_passengers', '') or ''
+        ).strip().casefold() in ('1', 'true', 'yes', 'on'),
         'email': str(data.get('email', '') or '').strip(),
         'phone': str(data.get('phone', '') or '').strip(),
         'notes': str(data.get('notes', '') or '').strip(),
@@ -363,9 +381,25 @@ def validate_pilot_data(data):
         try:
             values['medical_date'] = date.fromisoformat(raw_medical_date)
         except ValueError:
+            values['medical_date'] = None
             errors.append('Enter a valid medical date.')
     else:
         values['medical_date'] = None
+
+    raw_date_of_birth = str(data.get('date_of_birth', '') or '').strip()
+    if raw_date_of_birth:
+        try:
+            values['date_of_birth'] = date.fromisoformat(raw_date_of_birth)
+        except ValueError:
+            values['date_of_birth'] = None
+            errors.append('Enter a valid date of birth.')
+    else:
+        values['date_of_birth'] = None
+    if values['date_of_birth']:
+        if values['date_of_birth'] > date.today():
+            errors.append('Date of birth cannot be in the future.')
+        if values['medical_date'] and values['date_of_birth'] > values['medical_date']:
+            errors.append('Date of birth must be on or before the medical issue date.')
     return values, errors
 
 
@@ -382,7 +416,7 @@ def record_logbook_activity(action, field, new_value, summary):
     pilot = get_pilot()
     db.session.add(ChangeLog(
         table_name='logbook', record_id=pilot.id, action=action, field=field,
-        new_value=new_value, summary=summary,
+        new_value=new_value, summary=summary, actor=AUDIT_ACTOR.get(),
     ))
     db.session.commit()
 
@@ -487,7 +521,8 @@ def _seed_pilot_if_empty():
         return
     pilot = Pilot(
         full_name='Alex Morgan', licence_number='PILOT-0001', licence_type='Private Pilot Licence',
-        medical_class='Category 3', medical_date=date.today() + timedelta(days=365),
+        medical_class='Category 3', medical_date=date.today() - timedelta(days=180),
+        date_of_birth=date(1985, 6, 15),
     )
     rating_categories = {
         'ATC-180': 'SEL', 'C152': 'SEL', 'C172': 'SEL', 'C172 Float': 'Float',
@@ -586,6 +621,28 @@ def build_currency(flights, today=None):
     return {'day': day, 'night': night, 'instrument': instrument}
 
 
+def build_medical_currency(pilot, today=None):
+    today = today or date.today()
+    expiry_date = pilot.medical_expiry_date
+    days_remaining = (expiry_date - today).days if expiry_date else None
+    if days_remaining is None:
+        status = 'unknown'
+        label = 'Expiry unknown'
+    elif days_remaining < 0:
+        status = 'expired'
+        label = f'Expired {abs(days_remaining)} days ago'
+    elif days_remaining <= 30:
+        status = 'expiring'
+        label = 'Expires today' if days_remaining == 0 else f'Expires in {days_remaining} days'
+    else:
+        status = 'valid'
+        label = f'{days_remaining} days remaining'
+    return {
+        'expiry': expiry_date, 'days_remaining': days_remaining, 'status': status,
+        'validity_months': pilot.medical_validity_months, 'label': label,
+    }
+
+
 def _csv_value(flight, column):
     if column == 'Date':
         return flight.flight_date.isoformat()
@@ -658,6 +715,32 @@ def _ensure_schema():
                         {'departure': route.group(1).upper(), 'arrival': route.group(2).upper(), 'remarks': '', 'id': row['id']},
                     )
 
+        if inspect(connection).has_table('pilot_profile'):
+            pilot_columns = {
+                column['name'] for column in inspect(connection).get_columns('pilot_profile')
+            }
+            for name, definition in {
+                'Date_Of_Birth': 'DATE',
+                'Medical_Single_Pilot_Passengers': 'BOOLEAN NOT NULL DEFAULT 0',
+            }.items():
+                if name not in pilot_columns:
+                    connection.execute(text(f'ALTER TABLE pilot_profile ADD COLUMN "{name}" {definition}'))
+
+        if inspect(connection).has_table('change_log'):
+            change_log_columns = {
+                column['name'] for column in inspect(connection).get_columns('change_log')
+            }
+            if 'Actor' not in change_log_columns:
+                connection.execute(text(
+                    'ALTER TABLE change_log ADD COLUMN "Actor" VARCHAR(160) NOT NULL DEFAULT \'system\''
+                ))
+
+        if inspect(connection).has_table('user_accounts'):
+            connection.execute(text(
+                'CREATE UNIQUE INDEX IF NOT EXISTS uq_user_accounts_single_holder '
+                'ON user_accounts ("Role") WHERE "Role" = \'holder\''
+            ))
+
         timestamp = utcnow().replace(tzinfo=None).isoformat(sep=' ')
         for table_name in ('flight_logs', 'pilot_profile', 'type_ratings', 'change_log'):
             if not inspect(connection).has_table(table_name):
@@ -689,6 +772,18 @@ def create_app(test_config=None):
         SQLALCHEMY_DATABASE_URI=f'sqlite:///{Path(app.instance_path) / "logbook.db"}',
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+        AUTH_ENABLED=os.environ.get('AUTH_ENABLED', 'true').strip().casefold() not in ('0', 'false', 'no', 'off'),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE='Lax',
+        SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'false').strip().casefold() not in ('0', 'false', 'no', 'off'),
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=int(os.environ.get('SESSION_LIFETIME_HOURS', '12'))),
+        LOGIN_MAX_ATTEMPTS=int(os.environ.get('LOGIN_MAX_ATTEMPTS', '5')),
+        LOGIN_LOCKOUT_MINUTES=int(os.environ.get('LOGIN_LOCKOUT_MINUTES', '15')),
+        WEBAUTHN_RP_ID=os.environ.get('WEBAUTHN_RP_ID', 'localhost').strip(),
+        WEBAUTHN_RP_NAME=os.environ.get('WEBAUTHN_RP_NAME', 'FlightLog Pro').strip(),
+        WEBAUTHN_ORIGINS=os.environ.get(
+            'WEBAUTHN_ORIGINS', 'http://localhost:8000,http://localhost:5000,http://localhost',
+        ),
         SEED_DATABASE=os.environ.get('SEED_DATABASE', 'true').strip().casefold() not in ('0', 'false', 'no', 'off'),
         SMTP_HOST=os.environ.get('SMTP_HOST', ''),
         SMTP_PORT=int(os.environ.get('SMTP_PORT', '587')),
@@ -711,6 +806,8 @@ def create_app(test_config=None):
         _ensure_schema()
         if app.config['SEED_DATABASE']:
             seed_if_empty()
+
+    register_auth(app)
 
     def total_flight_hours():
         return sum(flight.total_time for flight in FlightLog.query.all())
@@ -739,6 +836,7 @@ def create_app(test_config=None):
     @app.route('/')
     def dashboard():
         flights = FlightLog.query.order_by(FlightLog.flight_date.desc(), FlightLog.id.desc()).all()
+        pilot = get_pilot()
         summary_rows, grand_total = _build_summary(flights)
         chart_rows = []
         denominator = grand_total['total'] or 1.0
@@ -756,7 +854,8 @@ def create_app(test_config=None):
             day_hours=grand_total['day_dual'] + grand_total['day_pic'] + grand_total['day_co_pilot'],
             night_hours=grand_total['night_dual'] + grand_total['night_pic'] + grand_total['night_co_pilot'],
             ifr_hours=grand_total['ifr'],
-            float_hours=grand_total['seaplane'], recent_flights=flights[:5], currency=build_currency(flights),
+            float_hours=grand_total['seaplane'], recent_flights=flights[:5],
+            currency={**build_currency(flights), 'medical': build_medical_currency(pilot)},
         )
 
     @app.route('/logbook')

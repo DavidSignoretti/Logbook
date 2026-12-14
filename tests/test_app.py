@@ -1,3 +1,4 @@
+import calendar
 import csv
 import io
 import json
@@ -19,7 +20,10 @@ from app import (
     build_pdf_pages,
     create_app, parse_count, parse_hours, parse_page, parse_per_page,
 )
-from models import ChangeLog, FlightLog, HOUR_FIELDS, ImmutableChangeLogError, Pilot, TypeRating, db
+from models import (
+    ChangeLog, FlightLog, HOUR_FIELDS, ImmutableChangeLogError, Pilot, RecoveryCode, TypeRating, UserAccount,
+    WebAuthnCredential, db,
+)
 
 
 class FlightLogAppTests(unittest.TestCase):
@@ -33,6 +37,7 @@ class FlightLogAppTests(unittest.TestCase):
         self.app = create_app({
             'TESTING': True,
             'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+            'AUTH_ENABLED': False,
         })
         self.client = self.app.test_client()
         with self.app.app_context():
@@ -44,6 +49,35 @@ class FlightLogAppTests(unittest.TestCase):
 
     def tearDown(self):
         with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+            db.engine.dispose()
+
+    def test_auth_tables_are_created_and_audit_actor_defaults_to_system(self):
+        with self.app.app_context():
+            self.assertEqual(UserAccount.query.count(), 0)
+            self.assertEqual(WebAuthnCredential.query.count(), 0)
+            self.assertEqual(RecoveryCode.query.count(), 0)
+            flight = FlightLog.query.first()
+            flight.registration = 'C-TEST'
+            db.session.commit()
+            self.assertEqual(ChangeLog.query.one().actor, 'system')
+
+    def test_auth_session_configuration_defaults_are_hardened(self):
+        with patch.dict(os.environ, {
+            'AUTH_ENABLED': 'true', 'SESSION_COOKIE_SECURE': 'false', 'SESSION_LIFETIME_HOURS': '12',
+        }):
+            config_app = create_app({
+                'TESTING': True,
+                'SEED_DATABASE': False,
+                'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+            })
+        self.assertTrue(config_app.config['AUTH_ENABLED'])
+        self.assertTrue(config_app.config['SESSION_COOKIE_HTTPONLY'])
+        self.assertEqual(config_app.config['SESSION_COOKIE_SAMESITE'], 'Lax')
+        self.assertFalse(config_app.config['SESSION_COOKIE_SECURE'])
+        self.assertEqual(config_app.permanent_session_lifetime, timedelta(hours=12))
+        with config_app.app_context():
             db.session.remove()
             db.drop_all()
             db.engine.dispose()
@@ -77,6 +111,7 @@ class FlightLogAppTests(unittest.TestCase):
             'TESTING': True,
             'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
             'SEED_DATABASE': False,
+            'AUTH_ENABLED': False,
         })
         with production_app.app_context():
             self.assertEqual(FlightLog.query.count(), 0)
@@ -260,8 +295,115 @@ class FlightLogAppTests(unittest.TestCase):
         self.assertIn(b'Alex Morgan', response.data)
         self.assertIn(b'PILOT-0001', response.data)
         self.assertIn(b'Medical Date', response.data)
+        self.assertIn(b'Date of Birth', response.data)
+        self.assertIn(b'Medical Expiry', response.data)
         self.assertIn(b'Type Ratings', response.data)
         self.assertIn(b'C172 Float', response.data)
+
+    def test_medical_validity_periods_follow_category_and_age_at_exam(self):
+        exam_date = date(2026, 6, 15)
+        cases = (
+            ('Category 1', 'CPL', date(1986, 6, 16), False, 12),
+            ('Category 1', 'ATPL', date(1986, 6, 15), False, 12),
+            ('Category 1', 'MPL', date(1986, 6, 15), True, 6),
+            ('Category 1', 'CPL', date(1966, 6, 15), False, 6),
+            ('Category 3', 'Private Pilot Licence', date(1986, 6, 16), False, 60),
+            ('Category 3', 'PPL', date(1986, 6, 15), False, 24),
+            ('Category 4', 'Student Pilot Permit', None, False, 60),
+            ('Category 4', 'Glider', date(1950, 1, 1), False, 60),
+            ('Category 4', 'Recreational Pilot Permit', date(1986, 6, 16), False, 60),
+            ('Category 4', 'RPP', date(1986, 6, 15), False, 24),
+            ('Category 2', 'Air Traffic Controller', date(1986, 6, 16), False, 24),
+            ('Category 2', 'ATC', date(1986, 6, 15), False, 12),
+        )
+        for medical_class, licence_type, dob, single_pilot_passengers, expected_months in cases:
+            with self.subTest(medical_class=medical_class, licence_type=licence_type, dob=dob):
+                pilot = Pilot(
+                    medical_class=medical_class, licence_type=licence_type, medical_date=exam_date,
+                    date_of_birth=dob, medical_single_pilot_passengers=single_pilot_passengers,
+                )
+                self.assertEqual(pilot.medical_validity_months, expected_months)
+
+    def test_medical_expiry_clamps_month_end_and_unknown_age_stays_unknown(self):
+        pilot = Pilot(
+            medical_class='Category 1', licence_type='CPL', medical_date=date(2024, 8, 31),
+            date_of_birth=date(1980, 1, 1),
+        )
+        self.assertEqual(pilot.medical_expiry_date, date(2025, 8, 31))
+
+        pilot.medical_single_pilot_passengers = True
+        self.assertEqual(pilot.medical_validity_months, 6)
+        self.assertEqual(pilot.medical_expiry_date, date(2025, 2, 28))
+
+        unknown_age = Pilot(
+            medical_class='Category 3', licence_type='PPL', medical_date=date(2024, 1, 1),
+        )
+        self.assertIsNone(unknown_age.medical_expiry_date)
+        self.assertEqual(unknown_age.medical_status, 'unknown')
+
+    def test_pilot_profile_edit_persists_date_of_birth_and_medical_issue_date(self):
+        response = self.client.post('/pilot/edit', data={
+            'full_name': '  Jordan Pilot  ', 'licence_number': ' ab-123 ',
+            'licence_type': 'Private Pilot Licence', 'medical_class': 'Category 3',
+            'medical_date': '2024-04-15', 'date_of_birth': '1980-02-20',
+            'medical_single_pilot_passengers': 'true', 'email': ' jordan@example.com ',
+        })
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            pilot = Pilot.query.one()
+            self.assertEqual(pilot.full_name, 'Jordan Pilot')
+            self.assertEqual(pilot.licence_number, 'AB-123')
+            self.assertEqual(pilot.medical_date, date(2024, 4, 15))
+            self.assertEqual(pilot.date_of_birth, date(1980, 2, 20))
+            self.assertTrue(pilot.medical_single_pilot_passengers)
+            self.assertEqual(pilot.medical_expiry_date, date(2026, 4, 15))
+            self.assertEqual(pilot.email, 'jordan@example.com')
+
+    def test_pilot_profile_rejects_invalid_future_or_later_date_of_birth(self):
+        for dob, issue_date, expected_error in (
+            ('not-a-date', '2024-04-15', b'Enter a valid date of birth.'),
+            ((date.today() + timedelta(days=1)).isoformat(), '2024-04-15', b'Date of birth cannot be in the future.'),
+            ('1980-02-20', '1979-02-19', b'Date of birth must be on or before the medical issue date.'),
+        ):
+            with self.subTest(dob=dob, issue_date=issue_date):
+                response = self.client.post('/pilot/edit', data={
+                    'full_name': 'Jordan Pilot', 'licence_number': 'AB-123',
+                    'date_of_birth': dob, 'medical_date': issue_date,
+                })
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(expected_error, response.data)
+
+    def test_dashboard_shows_medical_days_and_warning_only_within_30_days(self):
+        today = date.today()
+
+        def subtract_months(value, months):
+            month_index = value.month - 1 - months
+            year = value.year + month_index // 12
+            month = month_index % 12 + 1
+            day = min(value.day, calendar.monthrange(year, month)[1])
+            return date(year, month, day)
+
+        with self.app.app_context():
+            pilot = Pilot.query.one()
+            pilot.medical_class = 'Category 3'
+            pilot.licence_type = 'Private Pilot Licence'
+            pilot.date_of_birth = date(1970, 1, 1)
+            pilot.medical_date = subtract_months(today + timedelta(days=15), 24)
+            db.session.commit()
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Medical Certificate', response.data)
+        self.assertIn(b'>15</b> days remaining', response.data)
+        self.assertIn(b'medical-expiry-warning', response.data)
+        self.assertIn(b'expires in 15 days', response.data)
+
+        with self.app.app_context():
+            pilot = Pilot.query.one()
+            pilot.medical_date = today
+            db.session.commit()
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'medical-expiry-warning', response.data)
 
     def test_pilot_profile_edit_normalizes_and_persists_values(self):
         response = self.client.post('/pilot/edit', data={
@@ -305,6 +447,7 @@ class FlightLogAppTests(unittest.TestCase):
                     dotenv_app = create_app({
                         'TESTING': True,
                         'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+                        'AUTH_ENABLED': False,
                     })
 
                 self.assertEqual(dotenv_app.config['SMTP_HOST'], 'process.example.com')
@@ -591,6 +734,98 @@ class FlightLogAppTests(unittest.TestCase):
             self.assertEqual((flight.single_day_pic, flight.single_day_co_pilot), (1.5, 0.5))
             self.assertEqual((flight.single_night_pic, flight.single_night_co_pilot), (0.2, 0.3))
 
+    def test_csv_import_accepts_spreadsheet_date_separators_with_airports(self):
+        spreadsheet_csv = (
+            'Date,Type,Registration,Departure,Arrival\n'
+            '1985 07 11,C152,cgrlf,cnc3,cnc5\n'
+            '1985/07/13,C152,cgyvt,czba,cysn\n'
+            ',,,,\n'
+        )
+        response = self.client.post('/import', data={
+            'file': (io.BytesIO(spreadsheet_csv.encode()), 'db-ready.csv'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            flights = FlightLog.query.filter(
+                FlightLog.registration.in_(('CGRLF', 'CGYVT')),
+            ).order_by(FlightLog.flight_date).all()
+            self.assertEqual(
+                [(flight.flight_date, flight.departure, flight.arrival) for flight in flights],
+                [(date(1985, 7, 11), 'CNC3', 'CNC5'), (date(1985, 7, 13), 'CZBA', 'CYSN')],
+            )
+
+    def test_existing_pilot_profile_migrates_medical_fields(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = f'{temp_dir}/legacy-pilot.db'
+            with sqlite3.connect(database_path) as connection:
+                connection.execute(
+                    'CREATE TABLE pilot_profile ('
+                    'id INTEGER PRIMARY KEY, "Full_Name" VARCHAR(120) NOT NULL DEFAULT \'\', '
+                    '"Licence_Number" VARCHAR(80) NOT NULL DEFAULT \'\', '
+                    '"Licence_Type" VARCHAR(80) NOT NULL DEFAULT \'\', '
+                    '"Medical_Class" VARCHAR(40) NOT NULL DEFAULT \'\', "Medical_Date" DATE, '
+                    '"Email" VARCHAR(160) NOT NULL DEFAULT \'\', "Phone" VARCHAR(40) NOT NULL DEFAULT \'\', '
+                    '"Notes" TEXT NOT NULL DEFAULT \'\')'
+                )
+                connection.execute(
+                    'INSERT INTO pilot_profile ("Full_Name", "Licence_Number") VALUES (?, ?)',
+                    ('Legacy Pilot', 'LEGACY-1'),
+                )
+
+            legacy_app = create_app({
+                'TESTING': True, 'SEED_DATABASE': False,
+                'SQLALCHEMY_DATABASE_URI': f'sqlite:///{database_path}',
+                'AUTH_ENABLED': False,
+            })
+            with legacy_app.app_context():
+                with db.engine.connect() as connection:
+                    column_names = {
+                        row[1] for row in connection.exec_driver_sql('PRAGMA table_info(pilot_profile)').all()
+                    }
+                self.assertIn('Date_Of_Birth', column_names)
+                self.assertIn('Medical_Single_Pilot_Passengers', column_names)
+                pilot = Pilot.query.one()
+                self.assertEqual(pilot.full_name, 'Legacy Pilot')
+                self.assertIsNone(pilot.date_of_birth)
+                self.assertFalse(pilot.medical_single_pilot_passengers)
+                db.session.remove()
+                db.engine.dispose()
+
+    def test_existing_change_log_migrates_actor_and_auth_tables(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = f'{temp_dir}/legacy-auth.db'
+            with sqlite3.connect(database_path) as connection:
+                connection.execute(
+                    'CREATE TABLE change_log ('
+                    'id INTEGER PRIMARY KEY, "Table_Name" VARCHAR(80) NOT NULL, '
+                    '"Record_Id" INTEGER NOT NULL, "Action" VARCHAR(16) NOT NULL, '
+                    '"Field" VARCHAR(120) NOT NULL DEFAULT "", "Old_Value" TEXT NOT NULL DEFAULT "", '
+                    '"New_Value" TEXT NOT NULL DEFAULT "", "Summary" VARCHAR(320) NOT NULL DEFAULT "")'
+                )
+                connection.execute(
+                    'INSERT INTO change_log ("Table_Name", "Record_Id", "Action") VALUES (?, ?, ?)',
+                    ('flight_logs', 3, 'update'),
+                )
+
+            legacy_app = create_app({
+                'TESTING': True,
+                'SEED_DATABASE': False,
+                'AUTH_ENABLED': False,
+                'SQLALCHEMY_DATABASE_URI': f'sqlite:///{database_path}',
+            })
+            with legacy_app.app_context():
+                with db.engine.connect() as connection:
+                    column_names = {
+                        row[1] for row in connection.exec_driver_sql('PRAGMA table_info(change_log)').all()
+                    }
+                self.assertIn('Actor', column_names)
+                self.assertEqual(ChangeLog.query.one().actor, 'system')
+                self.assertEqual(UserAccount.query.count(), 0)
+                self.assertEqual(WebAuthnCredential.query.count(), 0)
+                self.assertEqual(RecoveryCode.query.count(), 0)
+                db.session.remove()
+                db.engine.dispose()
+
     def test_existing_database_migrates_route_out_of_remarks(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             database_path = f'{temp_dir}/legacy.db'
@@ -612,6 +847,7 @@ class FlightLogAppTests(unittest.TestCase):
             legacy_app = create_app({
                 'TESTING': True,
                 'SQLALCHEMY_DATABASE_URI': f'sqlite:///{database_path}',
+                'AUTH_ENABLED': False,
             })
             with legacy_app.app_context():
                 with db.engine.connect() as connection:

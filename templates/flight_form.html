@@ -13,6 +13,7 @@
 {% endif %}
 
 <form class="flight-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <section class="card form-card">
         <div class="section-heading"><div><p class="eyebrow">BASICS</p><h2>Flight Details</h2></div><span class="required-note">* Required</span></div>
         <div class="form-grid form-grid-seven">

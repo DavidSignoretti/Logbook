@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#1e232a">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{% block title %}FlightLog Pro{% endblock %} · FlightLog Pro</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
@@ -16,6 +17,14 @@
         <div class="topbar-actions">
             <div class="hours-badge"><span class="status-dot"></span><span>{{ total_hours|fmt1 }} hrs logged</span></div>
             <a class="button button-primary button-small" href="{{ url_for('add_flight') }}"><span aria-hidden="true">＋</span> Add flight</a>
+            {% if auth_user and session.get('auth_level') == 'full' %}
+                <div class="auth-identity">{{ auth_user.display_name }}</div>
+                <a class="button button-secondary button-small" href="{{ url_for('auth.account') }}">Account</a>
+                <form method="post" action="{{ url_for('auth.logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="button button-secondary button-small" type="submit">Log out</button>
+                </form>
+            {% endif %}
         </div>
     </header>
 

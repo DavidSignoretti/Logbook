@@ -13,19 +13,27 @@
         <div class="detail-item"><span>Licence Number</span><strong>{{ pilot.licence_number or '—' }}</strong></div>
         <div class="detail-item"><span>Licence Type</span><strong>{{ pilot.licence_type or '—' }}</strong></div>
         <div class="detail-item"><span>Medical Class</span><strong>{{ pilot.medical_class or '—' }}</strong></div>
+        <div class="detail-item"><span>Date of Birth</span><strong>{{ pilot.date_of_birth.strftime('%b %d, %Y') if pilot.date_of_birth else '—' }}</strong></div>
         <div class="detail-item">
-            <span>Medical Date</span>
+            <span>Medical Date (Issued)</span>
             <strong>{{ pilot.medical_date.strftime('%b %d, %Y') if pilot.medical_date else '—' }}</strong>
+        </div>
+        <div class="detail-item">
+            <span>Medical Expiry</span>
+            <strong>{{ pilot.medical_expiry_date.strftime('%b %d, %Y') if pilot.medical_expiry_date else '—' }}</strong>
             {% if pilot.medical_status == 'valid' %}
-                <small class="status-badge status-valid">Valid</small>
+                <small class="status-badge status-valid">Valid · {{ pilot.medical_validity_months }} months</small>
             {% elif pilot.medical_status == 'expiring' %}
                 <small class="status-badge status-expiring">Expires in {{ pilot.medical_days_remaining }} days</small>
             {% elif pilot.medical_status == 'expired' %}
                 <small class="status-badge status-expired">Expired {{ pilot.medical_days_remaining|abs }} days ago</small>
+            {% elif pilot.medical_date and not pilot.medical_validity_months %}
+                <small class="status-badge status-unknown">Add DOB or verify licence/category</small>
             {% else %}
                 <small class="status-badge status-unknown">Date not recorded</small>
             {% endif %}
         </div>
+        {% if pilot.medical_single_pilot_passengers %}<div class="detail-item"><span>Category 1 Operations</span><strong>Single-pilot with passengers</strong></div>{% endif %}
         <div class="detail-item"><span>Email</span><strong>{{ pilot.email or '—' }}</strong></div>
         <div class="detail-item"><span>Phone</span><strong>{{ pilot.phone or '—' }}</strong></div>
         {% if pilot.notes %}<div class="detail-item detail-wide"><span>Notes</span><strong>{{ pilot.notes }}</strong></div>{% endif %}
@@ -44,7 +52,7 @@
                         <td>{{ rating.category or '—' }}</td>
                         <td>{{ rating.issued_date.strftime('%b %d, %Y') if rating.issued_date else '—' }}</td>
                         <td class="remarks-cell">{{ rating.notes or '—' }}</td>
-                        <td><form method="post" action="{{ url_for('delete_type_rating', rating_id=rating.id) }}" onsubmit="return confirm('Remove this type rating?')"><button class="icon-action danger-action" type="submit">Remove</button></form></td>
+                        <td><form method="post" action="{{ url_for('delete_type_rating', rating_id=rating.id) }}" onsubmit="return confirm('Remove this type rating?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-action danger-action" type="submit">Remove</button></form></td>
                     </tr>
                 {% else %}
                     <tr><td class="empty-cell" colspan="5">No type ratings recorded yet.</td></tr>
@@ -57,6 +65,7 @@
 <section class="card rating-entry-card">
     <div class="section-heading"><div><p class="eyebrow">QUALIFICATION</p><h2>Add Type Rating</h2></div></div>
     <form class="inline-form" method="post" action="{{ url_for('add_type_rating') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="field"><span>Aircraft Type <b>*</b></span><input type="text" name="aircraft_type" placeholder="e.g. C172" required></label>
         <label class="field"><span>Category / Rating</span><input type="text" name="category" placeholder="e.g. SEL, Float"></label>
         <label class="field"><span>Issued Date</span><input type="date" name="issued_date"></label>

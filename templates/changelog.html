@@ -10,11 +10,12 @@
     <div class="section-heading"><div><p class="eyebrow">IMMUTABLE RECORDS</p><h2>Record Changes</h2></div><span class="record-count">Showing {{ range_start }}–{{ range_end }} of {{ total_count }}</span></div>
     <div class="table-scroll">
         <table class="data-table changelog-table">
-            <thead><tr><th>Changed (UTC)</th><th>Table</th><th>Record</th><th>Action</th><th>Field</th><th>Old Value</th><th>New Value</th></tr></thead>
+            <thead><tr><th>Changed (UTC)</th><th>Actor</th><th>Table</th><th>Record</th><th>Action</th><th>Field</th><th>Old Value</th><th>New Value</th></tr></thead>
             <tbody>
                 {% for entry in entries %}
                     <tr>
                         <td class="hours">{{ entry.created_at|fmt_utc }}</td>
+                        <td>{{ entry.actor }}</td>
                         <td>{{ entry.table_name }}</td>
                         <td class="audit-summary">{{ entry.summary }}</td>
                         <td>{{ entry.action|capitalize }}</td>
@@ -23,7 +24,7 @@
                         <td class="audit-value">{{ entry.new_value or '—' }}</td>
                     </tr>
                 {% else %}
-                    <tr><td class="empty-cell" colspan="7">No record changes or logbook activity have been recorded.</td></tr>
+                    <tr><td class="empty-cell" colspan="8">No record changes or logbook activity have been recorded.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

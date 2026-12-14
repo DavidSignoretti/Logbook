@@ -1,18 +1,30 @@
+import calendar
+from contextvars import ContextVar
 import json
+import re
 from datetime import date, datetime, timezone
 
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text, event, inspect
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, event, inspect
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 from sqlalchemy.orm.attributes import get_history
 from sqlalchemy.types import TypeDecorator
 
 
 db = SQLAlchemy()
+AUDIT_ACTOR = ContextVar('AUDIT_ACTOR', default='system')
 
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+def _months_after(value, months):
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
 
 
 class UtcDateTime(TypeDecorator):
@@ -152,6 +164,10 @@ class Pilot(TimestampMixin, db.Model):
     licence_type: Mapped[str] = mapped_column('Licence_Type', String(80), nullable=False, default='')
     medical_class: Mapped[str] = mapped_column('Medical_Class', String(40), nullable=False, default='')
     medical_date: Mapped[date | None] = mapped_column('Medical_Date', Date, nullable=True)
+    date_of_birth: Mapped[date | None] = mapped_column('Date_Of_Birth', Date, nullable=True)
+    medical_single_pilot_passengers: Mapped[bool] = mapped_column(
+        'Medical_Single_Pilot_Passengers', Boolean, nullable=False, default=False,
+    )
     email: Mapped[str] = mapped_column('Email', String(160), nullable=False, default='')
     phone: Mapped[str] = mapped_column('Phone', String(40), nullable=False, default='')
     notes: Mapped[str] = mapped_column('Notes', Text, nullable=False, default='')
@@ -159,9 +175,80 @@ class Pilot(TimestampMixin, db.Model):
         back_populates='pilot', cascade='all, delete-orphan', order_by='TypeRating.aircraft_type'
     )
 
+    def medical_category_key(self):
+        medical_class = (self.medical_class or '').casefold().strip()
+        licence_type = (self.licence_type or '').casefold().strip()
+        combined = f'{medical_class} {licence_type}'
+        category_match = re.search(r'\b(?:category|cat|class)\s*[-:]?\s*([1-4])\b', medical_class)
+        category = category_match.group(1) if category_match else medical_class if medical_class in ('1', '2', '3', '4') else None
+
+        is_commercial = bool(re.search(r'\b(?:cpl|atpl|mpl)\b|commercial pilot licence', licence_type))
+        is_atc = bool(re.search(r'\batc\b|air traffic controller', licence_type))
+        is_private = bool(re.search(r'\bppl\b|private pilot|\bprivate\b', licence_type))
+        is_rpp = bool(re.search(r'\brpp\b|recreational', licence_type))
+        is_student = bool(re.search(r'student pilot permit|\bstudent\b', combined))
+        is_glider = 'glider' in combined
+        is_ultralight = bool(re.search(r'ultra[\s-]?light|ultralight', combined))
+
+        if category is None:
+            if is_commercial:
+                category = '1'
+            elif is_atc:
+                category = '2'
+            elif is_private:
+                category = '3'
+            elif is_rpp or is_student or is_glider or is_ultralight:
+                category = '4'
+
+        if category == '1' and is_commercial:
+            return '1'
+        if category == '2' and is_atc:
+            return '2'
+        if category == '3' and is_private:
+            return '3'
+        if category == '4':
+            if is_rpp or (is_ultralight and 'passenger' in combined):
+                return '4-recreational'
+            if is_student or is_glider or is_ultralight:
+                return '4-independent'
+        return None
+
+    @property
+    def age_at_medical(self):
+        if not self.date_of_birth or not self.medical_date or self.date_of_birth > self.medical_date:
+            return None
+        return self.medical_date.year - self.date_of_birth.year - (
+            (self.medical_date.month, self.medical_date.day) < (self.date_of_birth.month, self.date_of_birth.day)
+        )
+
+    @property
+    def medical_validity_months(self):
+        category = self.medical_category_key()
+        age = self.age_at_medical
+        if category == '4-independent':
+            return 60
+        if age is None:
+            return None
+        if category == '1':
+            return 6 if age >= 60 or (age >= 40 and self.medical_single_pilot_passengers) else 12
+        if category == '2':
+            return 12 if age >= 40 else 24
+        if category == '3':
+            return 24 if age >= 40 else 60
+        if category == '4-recreational':
+            return 24 if age >= 40 else 60
+        return None
+
+    @property
+    def medical_expiry_date(self):
+        if not self.medical_date or self.medical_validity_months is None:
+            return None
+        return _months_after(self.medical_date, self.medical_validity_months)
+
     @property
     def medical_days_remaining(self):
-        return (self.medical_date - date.today()).days if self.medical_date else None
+        expiry_date = self.medical_expiry_date
+        return (expiry_date - date.today()).days if expiry_date else None
 
     @property
     def medical_status(self):
@@ -170,7 +257,7 @@ class Pilot(TimestampMixin, db.Model):
             return 'unknown'
         if days_remaining < 0:
             return 'expired'
-        if days_remaining <= 60:
+        if days_remaining <= 30:
             return 'expiring'
         return 'valid'
 
@@ -195,6 +282,43 @@ class TypeRating(TimestampMixin, db.Model):
         return ' · '.join(value for value in (self.aircraft_type, self.category) if value)
 
 
+class UserAccount(TimestampMixin, db.Model):
+    __tablename__ = 'user_accounts'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column('Username', String(80), nullable=False, unique=True, index=True)
+    display_name: Mapped[str] = mapped_column('Display_Name', String(120), nullable=False)
+    password_hash: Mapped[str] = mapped_column('Password_Hash', String(255), nullable=False)
+    role: Mapped[str] = mapped_column('Role', String(20), nullable=False, default='authorized')
+    is_active: Mapped[bool] = mapped_column('Is_Active', Boolean, nullable=False, default=True)
+    failed_attempts: Mapped[int] = mapped_column('Failed_Attempts', Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column('Locked_Until', UtcDateTime(), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column('Last_Login_At', UtcDateTime(), nullable=True)
+
+
+class WebAuthnCredential(TimestampMixin, db.Model):
+    __tablename__ = 'webauthn_credentials'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('user_accounts.id', ondelete='CASCADE'), nullable=False, index=True)
+    credential_id: Mapped[str] = mapped_column('Credential_Id', String(512), nullable=False, unique=True)
+    public_key: Mapped[str] = mapped_column('Public_Key', Text, nullable=False)
+    sign_count: Mapped[int] = mapped_column('Sign_Count', Integer, nullable=False, default=0)
+    transports: Mapped[str] = mapped_column('Transports', Text, nullable=False, default='[]')
+    rp_id: Mapped[str] = mapped_column('RP_Id', String(255), nullable=False)
+    label: Mapped[str] = mapped_column('Label', String(120), nullable=False, default='')
+    last_used_at: Mapped[datetime | None] = mapped_column('Last_Used_At', UtcDateTime(), nullable=True)
+
+
+class RecoveryCode(TimestampMixin, db.Model):
+    __tablename__ = 'recovery_codes'
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('user_accounts.id', ondelete='CASCADE'), nullable=False, index=True)
+    code_hash: Mapped[str] = mapped_column('Code_Hash', String(255), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column('Used_At', UtcDateTime(), nullable=True)
+
+
 class ChangeLog(TimestampMixin, db.Model):
     __tablename__ = 'change_log'
 
@@ -206,6 +330,7 @@ class ChangeLog(TimestampMixin, db.Model):
     old_value: Mapped[str] = mapped_column('Old_Value', Text, nullable=False, default='')
     new_value: Mapped[str] = mapped_column('New_Value', Text, nullable=False, default='')
     summary: Mapped[str] = mapped_column('Summary', String(320), nullable=False, default='')
+    actor: Mapped[str] = mapped_column('Actor', String(160), nullable=False, default='system')
 
 
 class ImmutableChangeLogError(RuntimeError):
@@ -230,7 +355,7 @@ def _audit_summary(instance):
 def _record_change(session, instance, action, field='', old_value='', new_value=''):
     session.add(ChangeLog(
         table_name=instance.__tablename__, record_id=instance.id, action=action, field=field,
-        old_value=old_value, new_value=new_value, summary=_audit_summary(instance),
+        old_value=old_value, new_value=new_value, summary=_audit_summary(instance), actor=AUDIT_ACTOR.get(),
     ))
 
 
